@@ -92,17 +92,21 @@ function isPythonTool(toolName: string): boolean {
 
 function needsPythonTools(
   updatedDeps: UpdateArtifact['updatedDeps'],
-  lockFileContent: string | null,
+  lockFileContents: (string | null)[],
 ): boolean {
-  const parsed = MiseLockFile.safeParse(lockFileContent);
-  const lockedTools = parsed.success ? parsed.data.tools : {};
+  const lockedToolNames = new Set<string>();
+  for (const lockFileContent of lockFileContents) {
+    const parsed = MiseLockFile.safeParse(lockFileContent);
+    const lockedTools = parsed.success ? parsed.data.tools : {};
 
-  for (const [toolName, entries] of Object.entries(lockedTools)) {
-    const hasPythonBackend = entries.some(
-      ({ backend }) => backend && isPythonTool(backend),
-    );
-    if (isPythonTool(toolName) || hasPythonBackend) {
-      return true;
+    for (const [toolName, entries] of Object.entries(lockedTools)) {
+      const hasPythonBackend = entries.some(
+        ({ backend }) => backend && isPythonTool(backend),
+      );
+      if (isPythonTool(toolName) || hasPythonBackend) {
+        return true;
+      }
+      lockedToolNames.add(toolName);
     }
   }
 
@@ -113,7 +117,7 @@ function needsPythonTools(
     if (isPythonTool(depName)) {
       return true;
     }
-    if (depName.includes(':') || depName in lockedTools) {
+    if (depName.includes(':') || lockedToolNames.has(depName)) {
       return false;
     }
     const backends = getOrderedMiseRegistryBackends(depName);
@@ -347,13 +351,15 @@ export async function updateArtifacts({
   if (token) {
     extraEnv.GITHUB_TOKEN = token;
   }
+  const lockFileContents = targets.map((target) =>
+    target.lockFileName === lockFileName
+      ? (newLockFileContent ?? target.originalLockFileContent)
+      : target.originalLockFileContent,
+  );
   const toolConstraints = await getMiseLockToolConstraints(
     config,
     miseConstraint,
-    needsPythonTools(
-      updatedDeps,
-      newLockFileContent ?? originalLockFileContent,
-    ),
+    needsPythonTools(updatedDeps, lockFileContents),
     safeMode,
   );
 

@@ -1230,6 +1230,38 @@ describe('modules/manager/mise/artifacts', () => {
       ]);
     });
 
+    it('installs python and uv when the lock file of an including config file locks Python tools', async () => {
+      GlobalConfig.set({ ...adminConfig, binarySource: 'install' });
+      datasource.getPkgReleases.mockResolvedValue({
+        releases: [{ version: '1.0.0' }],
+      });
+      const files: Record<string, string> = {
+        'project/mise.toml': 'include = ["../tools/shared.toml"]',
+        'project/mise.lock': `[[tools."pypi:black"]]\nversion = "24.10.0"\n`,
+        'tools/shared.toml': '[tools]\njq = "1.7.1"',
+      };
+      scm.getFileList.mockResolvedValue(Object.keys(files));
+      fs.readLocalFile.mockImplementation((file: string) =>
+        Promise.resolve(files[file] ?? null),
+      );
+      const execSnapshots = mockExecAll();
+
+      await updateArtifacts({
+        packageFileName: 'tools/shared.toml',
+        updatedDeps: [{ depName: 'jq' }],
+        newPackageFileContent: '[tools]\njq = "1.8.2"\n',
+        config,
+      });
+
+      expect(execSnapshots.map(({ cmd }) => cmd)).toEqual(
+        expect.arrayContaining([
+          'install-tool python 1.0.0',
+          'install-tool uv 1.0.0',
+          'mise lock jq',
+        ]),
+      );
+    });
+
     it('updates a monorepo root lock file from the including config file', async () => {
       mockRepository(
         {
